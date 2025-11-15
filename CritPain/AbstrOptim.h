@@ -1,0 +1,82 @@
+#ifndef ABSTROPTIM_H
+#define ABSTROPTIM_H
+
+#include "AbstrFunc.h"
+#include "AbstrCriterial.h"
+#include <vector>
+#include <memory>
+#include <random>
+
+class AbstrOptim {
+public:
+    struct Result {
+        std::vector<double> point;
+        double value;
+        int iterations;
+        std::string stop_reason;
+    };
+
+protected:
+    const AbstrFunc* func;
+    std::unique_ptr<const AbstrCriterial> criterial;
+    std::vector<double> initialPoint;
+
+public:
+    AbstrOptim(const AbstrFunc* f, std::unique_ptr<const AbstrCriterial> c, const std::vector<double>& x0);
+    virtual ~AbstrOptim() = default;
+    virtual Result optimize() = 0;
+
+    const AbstrCriterial* getCriterial() const { return criterial.get(); }
+    const AbstrFunc* getFunc() const { return func; }
+    const std::vector<double>& getInitialPoint() const { return initialPoint; }
+};
+
+class RandomSearchOptim : public AbstrOptim {
+private:
+    std::vector<double> lower_bounds;
+    std::vector<double> upper_bounds;
+    double delta;
+    mutable std::mt19937 gen;
+    double p;
+
+public:
+    RandomSearchOptim(const AbstrFunc* f, std::unique_ptr<const AbstrCriterial> c,
+        const std::vector<double>& x0, const std::vector<double>& lb,
+        const std::vector<double>& ub, double d, unsigned int seed = std::random_device{}(), double p_value = 0.2);
+    Result optimize() override;
+};
+
+// Устаревная версия класса
+class ConjugateGradientFR : public AbstrOptim {
+private:
+    double line_search_tolerance;
+    int max_line_search_iter;
+    double grad_epsilon;
+    double line_search(const std::vector<double>& x, const std::vector<double>& p) const;
+
+public:
+    ConjugateGradientFR(const AbstrFunc* f, std::unique_ptr<const AbstrCriterial> c,
+        const std::vector<double>& x0, double ls_tolerance = 1e-6,
+        int max_ls_iter = 100, double grad_eps = 1e-8);
+    Result optimize() override;
+};
+
+class ConjugateGradientFRConstrained : public AbstrOptim {
+private:
+    std::vector<double> lower_bounds;
+    std::vector<double> upper_bounds;
+    double line_search_tolerance; // Точность линейного поиска (1e-6)
+    int max_line_search_iter;
+    double grad_epsilon; // Порог нормы градиента (1e-8)
+
+    double line_search(const std::vector<double>& x, const std::vector<double>& p) const;
+    std::vector<double> projectToBounds(const std::vector<double>& x) const;
+
+public:
+    ConjugateGradientFRConstrained(const AbstrFunc* f, std::unique_ptr<const AbstrCriterial> c,
+        const std::vector<double>& x0, const std::vector<double>& lb,
+        const std::vector<double>& ub, double ls_tolerance = 1e-6,
+        int max_ls_iter = 100, double grad_eps = 1e-8);
+    Result optimize() override;
+};
+#endif
