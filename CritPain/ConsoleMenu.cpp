@@ -1,8 +1,12 @@
-#include "ConsoleMenu.h"
+п»ї#include "ConsoleMenu.h"
 #include <iostream>
 #include <limits>
 #include <cmath>
 #include <random>
+
+#ifndef MaxI
+#define MaxI 100000
+#endif
 
 void ConsoleMenu::run() {
     while (true) {
@@ -131,7 +135,7 @@ void ConsoleMenu::selectCriterial(OptimizationConfig& config) {
     std::cout << "3. Function Change < 1e-6" << std::endl;
     std::cout << "4. Point Change < 1e-6" << std::endl;
 
-    // Gradient Norm только для Conjugate Gradient
+    // Gradient Norm С‚РѕР»СЊРєРѕ РґР»СЏ Conjugate Gradient
     if (!config.use_random_search) {
         std::cout << "5. Gradient Norm < 1e-6" << std::endl;
     }
@@ -141,9 +145,9 @@ void ConsoleMenu::selectCriterial(OptimizationConfig& config) {
     int choice;
     std::cin >> choice;
 
-    // Для Random Search ограничиваем выбор
+    // Р”Р»СЏ Random Search РѕРіСЂР°РЅРёС‡РёРІР°РµРј РІС‹Р±РѕСЂ
     if (config.use_random_search && choice == 5) {
-        choice = 2; // По умолчанию Max Iterations (1000)
+        choice = 2; // РџРѕ СѓРјРѕР»С‡Р°РЅРёСЋ Max Iterations (1000)
         std::cout << "Gradient Norm not available for Random Search. Using Max Iterations (1000)." << std::endl;
     }
 
@@ -158,26 +162,26 @@ void ConsoleMenu::selectCriterial(OptimizationConfig& config) {
         break;
     case 3:
         config.criterial = std::make_unique<CriterialFunctionChange>(nullptr, 1e-6);
-        config.max_iterations = 1000;
+        config.max_iterations = MaxI;
         break;
     case 4:
         config.criterial = std::make_unique<CriterialPointChange>(nullptr, 1e-6);
-        config.max_iterations = 1000; 
+        config.max_iterations = MaxI;
         break;
     case 5:
         if (!config.use_random_search) {
             config.criterial = std::make_unique<CriterialGradientNorm>(nullptr, 1e-6);
-            config.max_iterations = 1000; 
+            config.max_iterations = MaxI;
         }
         else {
-            config.criterial = std::make_unique<CriterialMaxIter>(nullptr, 1000);
-            config.max_iterations = 1000;
+            config.criterial = std::make_unique<CriterialMaxIter>(nullptr, MaxI);
+            config.max_iterations = MaxI;
         }
         break;
     default:
-        config.criterial = std::make_unique<CriterialMaxIter>(nullptr, 1000);
-        config.max_iterations = 1000;
-        std::cout << "Invalid selection, using Max Iterations (1000)." << std::endl;
+        config.criterial = std::make_unique<CriterialMaxIter>(nullptr, MaxI);
+        config.max_iterations = MaxI;
+        std::cout << "Invalid selection, using Max Iterations (10000)." << std::endl;
         break;
     }
 
@@ -211,7 +215,7 @@ void ConsoleMenu::selectInitialPoint(OptimizationConfig& config) {
     }
     break;
     case 2:
-        // Используем центр области
+        // РСЃРїРѕР»СЊР·СѓРµРј С†РµРЅС‚СЂ РѕР±Р»Р°СЃС‚Рё
         for (int i = 0; i < config.dimension; ++i) {
             config.initial_point[i] = (config.lower_bounds[i] + config.upper_bounds[i]) / 2.0;
         }
@@ -243,7 +247,7 @@ void ConsoleMenu::selectInitialPoint(OptimizationConfig& config) {
         std::cout << std::endl;
         break;
     default:
-        // По умолчанию используем центр области
+        // РџРѕ СѓРјРѕР»С‡Р°РЅРёСЋ РёСЃРїРѕР»СЊР·СѓРµРј С†РµРЅС‚СЂ РѕР±Р»Р°СЃС‚Рё
         for (int i = 0; i < config.dimension; ++i) {
             config.initial_point[i] = (config.lower_bounds[i] + config.upper_bounds[i]) / 2.0;
         }
@@ -279,12 +283,39 @@ void ConsoleMenu::selectMethod(OptimizationConfig& config) {
     config.use_random_search = (choice == 1);
 
     if (config.use_random_search) {
-        std::cout << "Enter delta for random search (default 0.5): ";
+        std::cout << "Enter delta for random search (default 0.8): ";
         std::cin >> config.delta;
         if (config.delta <= 0) {
-            config.delta = 0.5;
-            std::cout << "Invalid delta, using 0.5." << std::endl;
+            config.delta = 0.8;
+            std::cout << "Invalid delta, using 0.8." << std::endl;
         }
+
+        std::cout << "Enter probability for LOCAL search (p, default 0.2, range 0.0-1.0): ";
+        std::cin >> config.random_search_p;
+
+        // Р’Р°Р»РёРґР°С†РёСЏ РІРІРѕРґР°
+        if (config.random_search_p < 0.0 || config.random_search_p > 1.0) {
+            config.random_search_p = 0.2;
+            std::cout << "Invalid probability. Using default value 0.2." << std::endl;
+            std::cout << "Note: p=0.0 means only GLOBAL search" << std::endl;
+            std::cout << "      p=1.0 means only LOCAL search" << std::endl;
+            std::cout << "      p=0.2 means 20% local, 80% global search" << std::endl;
+        }
+
+        // РџРѕРєР°Р·Р°С‚СЊ РѕР±СЉСЏСЃРЅРµРЅРёРµ РїРѕР»СЊР·РѕРІР°С‚РµР»СЋ
+        std::cout << "Using p=" << config.random_search_p
+            << " (" << (config.random_search_p * 100) << "% local, "
+            << ((1.0 - config.random_search_p) * 100) << "% global search)" << std::endl;
+
+        std::cout << "Enter alpha (coefficient for delta adaptation, default 0.8, range 0.1-0.9): ";
+        std::cin >> config.random_search_alpha;
+
+        // Р’Р°Р»РёРґР°С†РёСЏ alpha
+        if (config.random_search_alpha <= 0.0 || config.random_search_alpha >= 1.0) {
+            config.random_search_alpha = 0.8;
+            std::cout << "Invalid alpha. Using default 0.8." << std::endl;
+        }
+
     }
     else {
         std::cout << "Enter gradient epsilon (default 1e-8): ";
@@ -303,6 +334,16 @@ void ConsoleMenu::runOptimization(const OptimizationConfig& config) {
     std::cout << "Function: " << config.function->getName() << std::endl;
     std::cout << "Dimension: " << config.dimension << "D" << std::endl;
     std::cout << "Method: " << (config.use_random_search ? "Random Search" : "Conjugate Gradient") << std::endl;
+
+    if (config.use_random_search) {
+        std::cout << "Random Search parameters:" << std::endl;
+        std::cout << "  - Delta: " << config.delta << std::endl;
+        std::cout << "  - Probability: " << config.random_search_p
+            << " (" << (config.random_search_p * 100) << "% local search)" << std::endl;
+        std::cout << "  - Alpha: " << config.random_search_alpha
+            << " (delta multiplier)" << std::endl;
+    }
+
     std::cout << "Stop criterial: " << config.criterial->getName() << std::endl;
     std::cout << "Initial point: ";
     printPoint(config.initial_point);
@@ -319,11 +360,13 @@ void ConsoleMenu::runOptimization(const OptimizationConfig& config) {
                 config.initial_point,
                 config.lower_bounds,
                 config.upper_bounds,
-                config.delta);
+                config.delta,
+                std::random_device{}(),  // seed
+                config.random_search_p,
+                config.random_search_alpha);
             result = optimizer.optimize();
         }
         else {
-            // Используем constrained версию для CG
             ConjugateGradientFRConstrained optimizer(config.function.get(),
                 config.criterial->clone(),
                 config.initial_point,
@@ -344,6 +387,12 @@ void ConsoleMenu::runOptimization(const OptimizationConfig& config) {
 void ConsoleMenu::showResults(const AbstrOptim::Result& result, const OptimizationConfig& config) {
     std::cout << "\n=== Optimization Results ===" << std::endl;
     std::cout << "Method: " << (config.use_random_search ? "Random Search" : "Conjugate Gradient") << std::endl;
+
+    if (config.use_random_search) {
+        std::cout << "Parameters: delta =" << config.delta
+            << ", p=" << config.random_search_p << ", alpha=" << config.random_search_alpha << std::endl;
+    }
+
     std::cout << "Stop reason: " << result.stop_reason << std::endl;
     std::cout << "Found minimum point: ";
     printPoint(result.point);
