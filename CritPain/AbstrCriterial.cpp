@@ -1,4 +1,4 @@
-#include "AbstrCriterial.h"
+﻿#include "AbstrCriterial.h"
 #include "AbstrOptim.h"
 #include "AbstrFunc.h"
 #include <cmath>
@@ -50,12 +50,37 @@ std::unique_ptr<AbstrCriterial> CriterialLastImprovement::clone() const {
 }
 
 CriterialFunctionChange::CriterialFunctionChange(const AbstrOptim* opt, double eps)
-    : AbstrCriterial(opt), epsilon(eps), previous_value(0.0), first_call(true) {}
+    : AbstrCriterial(opt), epsilon(eps),
+    previous_value(0.0),
+    previous_point(), 
+    first_call(true) {}
 
-bool CriterialFunctionChange::isSatisfied(const std::vector<double>&, double current_value, int) const {
+bool CriterialFunctionChange::isSatisfied(const std::vector<double>& current_point,
+    double current_value,
+    int current_iteration) const {
     if (first_call) {
         previous_value = current_value;
+        previous_point = current_point; 
         first_call = false;
+        return false;
+    }
+
+    // Проверяем, изменилась ли точка (не тривиальное сравнение)
+    bool point_changed = false;
+    if (previous_point.size() == current_point.size()) {
+        for (size_t i = 0; i < current_point.size(); ++i) {
+            if (std::abs(current_point[i] - previous_point[i]) > 1e-15) {
+                point_changed = true;
+                break;
+            }
+        }
+    }
+    else {
+        point_changed = true;
+    }
+
+    // Если точка не изменилась, не проверяем критерий
+    if (!point_changed) {
         return false;
     }
 
@@ -63,6 +88,7 @@ bool CriterialFunctionChange::isSatisfied(const std::vector<double>&, double cur
     bool satisfied = change < epsilon;
 
     previous_value = current_value;
+    previous_point = current_point;  // ← ОБНОВИТЬ точку
     return satisfied;
 }
 
@@ -82,7 +108,7 @@ bool CriterialGradientNorm::isSatisfied(const std::vector<double>& current_point
         return false;
     }
 
-    // ��������� �������� ��������
+    // Вычисляем градиент численно
     auto grad = numericalGradient(*(optimizer->getFunc()), current_point);
 
     double norm_sq = 0.0;

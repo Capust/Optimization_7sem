@@ -14,6 +14,10 @@ public:
         double value;
         int iterations;
         std::string stop_reason;
+
+        Result() : value(0.0), iterations(0), stop_reason("") {}
+        Result(const std::vector<double>& p, double v, int iter, const std::string& reason)
+            : point(p), value(v), iterations(iter), stop_reason(reason) {}
     };
 
 protected:
@@ -38,15 +42,15 @@ private:
     double delta;
     mutable std::mt19937 gen;
     double p;
-
+    double alpha;
 public:
     RandomSearchOptim(const AbstrFunc* f, std::unique_ptr<const AbstrCriterial> c,
         const std::vector<double>& x0, const std::vector<double>& lb,
-        const std::vector<double>& ub, double d, unsigned int seed = std::random_device{}(), double p_value = 0.2);
+        const std::vector<double>& ub, double d, unsigned int seed = std::random_device{}(), double p_value = 0.2, double alpha_value = 0.8);
     Result optimize() override;
 };
 
-// Устаревная версия класса
+
 class ConjugateGradientFR : public AbstrOptim {
 private:
     double line_search_tolerance;

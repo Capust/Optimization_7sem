@@ -5,6 +5,10 @@
 #include <limits>
 #include <cmath>
 
+#ifndef MaxI
+#define MaxI 100000
+#endif
+
 AbstrOptim::AbstrOptim(const AbstrFunc* f, std::unique_ptr<const AbstrCriterial> c, const std::vector<double>& x0)
     : func(f), criterial(std::move(c)), initialPoint(x0) {}
 
@@ -14,8 +18,8 @@ RandomSearchOptim::RandomSearchOptim(const AbstrFunc* f,
     const std::vector<double>& lb,
     const std::vector<double>& ub,
     double d,
-    unsigned int seed, double p_value)
-    : AbstrOptim(f, std::move(c), x0), lower_bounds(lb), upper_bounds(ub), delta(d), gen(seed), p(p_value) {
+    unsigned int seed, double p_value, double alpha_value)
+    : AbstrOptim(f, std::move(c), x0), lower_bounds(lb), upper_bounds(ub), delta(d), gen(seed), p(p_value), alpha(alpha_value) {
 
     if (lb.size() != ub.size() || lb.size() != x0.size()) {
         throw std::invalid_argument("Sizes of bounds and initial point must match.");
@@ -33,6 +37,14 @@ RandomSearchOptim::RandomSearchOptim(const AbstrFunc* f,
     if (delta <= 0) {
         throw std::invalid_argument("Delta must be positive.");
     }
+
+    if (p_value <= 0.0 || p_value >= 1.0) {
+        throw std::invalid_argument("P must be in range (0, 1).");
+    }
+
+    if (alpha_value <= 0.0 || alpha_value >= 1.0) {
+        throw std::invalid_argument("Alpha must be in range (0, 1).");
+    }
 }
 
 AbstrOptim::Result RandomSearchOptim::optimize() {
@@ -43,19 +55,14 @@ AbstrOptim::Result RandomSearchOptim::optimize() {
     std::vector<double> best_point = current_point;
     double best_value = current_value;
 
-    const int max_fallback_iterations = 10000;
-    double current_delta = delta;  // начальный размер окрестности
-    const double alpha = 0.5;      // коэффициент уменьшения δ
+    const int max_fallback_iterations = MaxI;
+    double current_delta = delta;
 
     // Распределения
-    std::uniform_real_distribution<double> global_dis(0.0, 1.0); // для выбора стратегии
-    std::uniform_real_distribution<double> local_dis(-1.0, 1.0); // для локальных смещений
-
-    // Границы области D
-    std::vector<double> widths(upper_bounds.size());
-    for (size_t i = 0; i < upper_bounds.size(); ++i) {
-        widths[i] = upper_bounds[i] - lower_bounds[i];
-    }
+    std::uniform_real_distribution<double> prob_dis(0.0, 1.0);
+    std::uniform_real_distribution<double> global_dis(0.0, 1.0);
+    const int max_no_improvement = 50;
+    int no_improvement_count = 0;   
 
     while (!criterial->isSatisfied(current_point, current_value, iteration)) {
         if (iteration >= max_fallback_iterations) {
@@ -63,38 +70,72 @@ AbstrOptim::Result RandomSearchOptim::optimize() {
         }
 
         std::vector<double> candidate_point(current_point.size());
+        bool is_local_search = (prob_dis(gen) < p);
         bool improvement = false;
 
-        // Выбор стратегии
-        if (global_dis(gen) < p) {
-            // Локальный поиск в B и D
+        if (is_local_search) {
+            std::uniform_real_distribution<double> coord_dis;
+
             for (size_t i = 0; i < current_point.size(); ++i) {
-                double random_offset = local_dis(gen) * current_delta;
-                double proposed_coord = current_point[i] + random_offset;
-                candidate_point[i] = std::max(lower_bounds[i], std::min(upper_bounds[i], proposed_coord));
+                coord_dis.param(std::uniform_real_distribution<double>::param_type(
+                    -current_delta, current_delta
+                ));
+
+                double offset = coord_dis(gen);  // Независимое смещение для каждой координаты
+                candidate_point[i] = current_point[i] + offset;
+
+                // Ограничение границами D
+                candidate_point[i] = std::max(lower_bounds[i],
+                    std::min(upper_bounds[i], candidate_point[i]));
             }
         }
         else {
-            // Глобальный поиск равномерно в D
+            // Глобальный поиск
             for (size_t i = 0; i < current_point.size(); ++i) {
-                candidate_point[i] = lower_bounds[i] + global_dis(gen) * widths[i];
+                candidate_point[i] = lower_bounds[i] +
+                    global_dis(gen) * (upper_bounds[i] - lower_bounds[i]);
             }
         }
 
         double candidate_value = (*func)(candidate_point);
 
-        // Проверка улучшения
         if (candidate_value < current_value) {
             current_point = candidate_point;
             current_value = candidate_value;
             improvement = true;
 
-            // Адаптация при улучшении из локального поиска
-            current_delta *= alpha;
+            no_improvement_count = 0; 
+
+            // Уменьшаем delta ТОЛЬКО при улучшении из локального поиска
+            if (is_local_search) {
+                current_delta *= alpha;
+            }
 
             if (candidate_value < best_value) {
                 best_point = candidate_point;
                 best_value = candidate_value;
+            }
+        }
+        else {
+            // Не было улучшения
+            no_improvement_count++;
+
+            // Увеличиваем delta при долгом отсутствии улучшений
+            if (no_improvement_count >= max_no_improvement) {
+                current_delta /= alpha;
+
+                // Ограничиваем максимальный delta
+                double max_possible_delta = 0.0;
+                for (size_t i = 0; i < upper_bounds.size(); ++i) {
+                    max_possible_delta = std::max(max_possible_delta,
+                        upper_bounds[i] - lower_bounds[i]);
+                }
+
+                if (current_delta > max_possible_delta) {
+                    current_delta = max_possible_delta;
+                }
+
+                no_improvement_count = 0;  // Сброс после увеличения delta
             }
         }
 
@@ -104,7 +145,6 @@ AbstrOptim::Result RandomSearchOptim::optimize() {
     return { best_point, best_value, iteration, "Criterial satisfied" };
 }
 
-// Упрощенный линейный поиск
 double ConjugateGradientFR::line_search(const std::vector<double>& x, const std::vector<double>& p) const {
     const double initial_alpha = 1.0;
     const double reduction_factor = 0.5;
@@ -166,7 +206,7 @@ AbstrOptim::Result ConjugateGradientFR::optimize() {
     double best_f_val = f_val;
 
     // Fallback критерий
-    const int max_fallback_iterations = 10000;
+    const int max_fallback_iterations = MaxI;
 
     while (!criterial->isSatisfied(x, f_val, iteration)) {
         // Fallback: если слишком много итераций
@@ -320,7 +360,7 @@ AbstrOptim::Result ConjugateGradientFRConstrained::optimize() {
     std::vector<double> best_x = x;
     double best_f_val = f_val;
 
-    const int max_fallback_iterations = 10000;
+    const int max_fallback_iterations = MaxI;
 
     while (!criterial->isSatisfied(x, f_val, iteration)) {
         // если слишком много итераций
